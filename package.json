@@ -8,7 +8,7 @@
     "dist:win": "electron-builder --win nsis portable",
     "dist:win:installer": "electron-builder --win nsis",
     "dist:win:portable": "electron-builder --win portable",
-    "dist:mac": "electron-builder --mac",
+    "dist:mac": "electron-builder --mac --publish never",
     "dist:mac:dmg": "electron-builder --mac dmg",
     "dist:mac:zip": "electron-builder --mac zip"
   },
