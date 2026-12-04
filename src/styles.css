@@ -113,6 +113,16 @@ body.dark-mode .image-preview{background:#fff}
 .preview-select{font-size:14px;color:#fff}
 .preview-select #preview-select-label{display:inline-block;margin:0;color:#fff;font-size:14px;font-weight:700}
 .preview-stage{position:relative}
+
+.about-dialog{width:min(390px,90vw);padding:0;border:1px solid var(--line);border-radius:18px;background:var(--surface);color:var(--ink);box-shadow:0 20px 70px #090a1360}
+.about-dialog::backdrop{background:#11132188;backdrop-filter:blur(3px)}
+.about-card{position:relative;padding:32px 28px 26px;text-align:center}
+.about-close{position:absolute;top:12px;right:14px;width:30px;height:30px;border:0;border-radius:8px;background:var(--soft);color:var(--muted);font:400 22px/1 Roboto,Segoe UI,sans-serif;cursor:pointer}
+.about-logo{display:block;width:60px;height:60px;margin:0 auto 14px;object-fit:contain;border-radius:12px}
+.about-card h2{margin:0;color:var(--ink);font:700 22px Roboto,Segoe UI,sans-serif}
+.about-card p{margin:9px 0 0;color:var(--muted);font:400 13px Roboto,Segoe UI,sans-serif}
+.about-card p.about-credit{margin-top:18px;color:var(--ink);font:500 13px Roboto,Segoe UI,sans-serif}
+.about-card form{margin-top:24px}
 .preview-state{position:absolute;inset:0;display:grid;place-items:center;padding:20px;color:#c7c9d5;font-size:14px;pointer-events:none;text-align:center}
 .preview-state[hidden]{display:none}
 /* Copy action feedback keeps a fixed footprint in every state. */

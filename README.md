@@ -2,7 +2,7 @@
 
 A Windows 11 desktop app for browsing image folders, marking a selection, viewing images full-window, and copying those files to a destination folder.
 
-## Version 1.2.1
+## Version 1.2.3
 
 - Browse one folder at a time (not recursive).
 - Preview and select JPG, JPEG, PNG, GIF, BMP, WebP, and Canon CR3 RAW files.
@@ -17,7 +17,9 @@ A Windows 11 desktop app for browsing image folders, marking a selection, viewin
 - In the viewer, press Enter or use the fixed-size selection button to toggle copying. Left/right arrows stop at the first and last image; Escape returns to the grid.
 - Show the number of selected images in the gallery heading.
 - Choose thumbnail tile sizes of 140px, 170px, 220px, or 300px and choose Dark mode from the top bar.
-- Use side-by-side source and destination panes. Select photos by dragging them into the destination pane or by using the full-window viewer's selection button or Enter key, then confirm with COPY SELECTED FILES. Dropping a photo before choosing a destination opens the folder picker and adds the photo after a folder is chosen.
+- Use side-by-side source and destination panes. Select photos by dragging them into the destination pane or by using the full-window viewer's selection button or Enter key, then confirm with COPY SELECTED FILES. The destination collection stays intact while you browse multiple source folders, so you can copy or convert the whole collection in one batch. Dropping a photo before choosing a destination opens the folder picker and adds the photo after a folder is chosen.
+- Remember the last source folder and open the next source-folder picker at its parent directory, making nearby folders easier to choose.
+- Open an About card from the top bar showing the app version and “built in TheLab™ by Article19.”
 - Selecting an image in the full-screen viewer with its button or Enter also adds it to the destination queue.
 - At copy time, choose one of two modes: copy every file unchanged, or convert JPEGs for online use (maximum 2000px long edge, target 700KB). The original source files remain unchanged; CR3 and other RAW files are copied unchanged in either mode.
 - Roboto is self-hosted through Fontsource under the SIL Open Font License 1.1.
@@ -32,8 +34,8 @@ A Windows 11 desktop app for browsing image folders, marking a selection, viewin
 
 On Windows 11, install Node.js, unzip the project, and double-click `Build AFilm Viewer for Windows.bat`. It installs the build dependencies and creates both packages in `dist`:
 
-- `AFilm Viewer Setup 1.2.1.exe` — the installer, with Start menu and desktop shortcuts.
-- `AFilm Viewer-1.2.1-Portable.exe` — a standalone launcher you can copy to another Windows PC.
+- `AFilm Viewer Setup 1.2.3.exe` — the installer, with Start menu and desktop shortcuts.
+- `AFilm Viewer-1.2.3-Portable.exe` — a standalone launcher you can copy to another Windows PC.
 
 The app is unsigned, so Windows may show the usual publisher warning when opening either file.
 
@@ -47,7 +49,7 @@ The included GitHub Actions workflow builds a universal DMG and ZIP on GitHub's 
 4. On the repository page, open **Actions**, select **Build macOS app**, and click **Run workflow**.
 5. When it finishes, download the **AFilm-Viewer-macOS** artifact. Extract it to get the DMG installer and ZIP app.
 
-You can also build directly on a Mac with Node.js installed: open Terminal in the project folder, then run `npm install` and `npm run dist:mac`.
+You can also build directly on a Mac with Node.js installed: open Terminal in the project folder, then run `npm install` and `npm run dist:mac`. This creates the DMG and ZIP in `dist` without trying to publish a GitHub release.
 
 The app is not signed or notarised. macOS will therefore ask for approval the first time you open it.
 

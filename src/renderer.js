@@ -1,4 +1,4 @@
-const state = { source: '', destination: '', images: [], selected: new Set(), staged: new Set(), copied: new Set(), exifCache: new Map(), filter: 'all', query: '', copying: false, previewPath: null };
+const state = { source: '', destination: '', images: [], selected: new Set(), staged: new Set(), stagedImages: new Map(), copied: new Set(), exifCache: new Map(), filter: 'all', query: '', copying: false, previewPath: null };
 const $ = (id) => document.getElementById(id);
 const gallery = $('gallery');
 const previewDialog = $('preview-dialog');
@@ -6,6 +6,8 @@ let exifRequest = 0;
 let suppressCardClickUntil = 0;
 const thumbnailCache = new Map();
 let thumbnailObserver = null;
+let rememberedSourceFolder = '';
+try { rememberedSourceFolder = window.localStorage.getItem('afilm-viewer-last-source') || ''; } catch {}
 const formatSize = (bytes) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 const displayPath = (path) => path ? path.replaceAll('\\', '/') : '';
 
@@ -25,6 +27,7 @@ function togglePreviewSelection() {
 
 function removeSelectedImage(imagePath) {
   state.staged.delete(imagePath);
+  state.stagedImages.delete(imagePath);
   state.selected.delete(imagePath);
   const card = [...gallery.querySelectorAll('.image-card')].find((item) => item.dataset.imagePath === imagePath);
   card?.classList.remove('staged', 'selected');
@@ -65,7 +68,7 @@ function render() {
   if (state.copying) $('selection-hint').textContent = 'Copying your selected images…';
   else if (!state.source) $('selection-hint').textContent = 'Choose a source folder to see your images.';
   else if (!state.images.length) $('selection-hint').textContent = 'No supported images found in this folder.';
-  else $('selection-hint').textContent = 'Drag photos to the destination or click one to view it full size and select it there.';
+  else $('selection-hint').textContent = 'Drag photos to the destination or select them full size. Browse other source folders to add more; your destination list stays.';
 
   if (thumbnailObserver) thumbnailObserver.disconnect();
   gallery.replaceChildren();
@@ -153,8 +156,10 @@ function render() {
 function stageImages(paths) {
   if (state.copying) return;
   for (const imagePath of paths) {
-    if (state.images.some((image) => image.path === imagePath)) {
+    const image = state.images.find((item) => item.path === imagePath);
+    if (image) {
       state.staged.add(imagePath);
+      state.stagedImages.set(imagePath, image);
       state.selected.add(imagePath);
     }
   }
@@ -172,15 +177,15 @@ function stageImages(paths) {
 function renderQueue() {
   const queue = $('destination-queue');
   queue.replaceChildren();
-  const stagedImages = [...state.staged].map((imagePath) => state.images.find((image) => image.path === imagePath)).filter(Boolean);
+  const stagedImages = [...state.staged].map((imagePath) => state.stagedImages.get(imagePath)).filter(Boolean);
   $('destination-footer-text').textContent = `${stagedImages.length} image${stagedImages.length === 1 ? '' : 's'} selected.`;
   $('destination-drop-hint').textContent = state.destination
     ? 'Drag photos here, or select them in the full-size viewer.'
-    : 'To get started, choose a destination folder, then drag photos to this column. Dropping a photo will open the folder picker if needed.';
+    : 'Choose a destination folder, then add photos from one or more source folders. Dropping a photo will open the folder picker if needed.';
   if (!stagedImages.length) {
     const empty = document.createElement('div');
     empty.className = 'destination-empty';
-    empty.textContent = state.destination ? 'Drag photos here or select them in the full-size viewer.' : '';
+    empty.textContent = state.destination ? 'Selected photos from your source folders will collect here.' : '';
     if (!state.destination) {
       const choose = document.createElement('button');
       choose.className = 'button secondary column-picker';
@@ -468,21 +473,25 @@ document.addEventListener('keydown', (event) => {
 }, true);
 
 $('choose-source').addEventListener('click', async () => {
-  const folder = await window.imagePicker.chooseFolder('Choose a source folder');
+  const folder = await window.imagePicker.chooseFolder('Choose a source folder', state.source || rememberedSourceFolder);
   if (!folder) return;
+  rememberedSourceFolder = folder;
+  try { window.localStorage.setItem('afilm-viewer-last-source', folder); } catch {}
   state.source = folder;
   state.images = [];
   state.selected.clear();
-  state.staged.clear();
-  gallery.querySelectorAll('.image-card').forEach((card) => card.classList.remove('staged'));
-  state.exifCache.clear();
-  thumbnailCache.clear();
   state.previewPath = null;
   $('copy-message').textContent = 'Loading images…';
   resetCopyButton();
   render();
   try {
     state.images = await window.imagePicker.listImages(folder);
+    for (const image of state.images) {
+      if (state.staged.has(image.path)) {
+        state.selected.add(image.path);
+        state.stagedImages.set(image.path, image);
+      }
+    }
     $('copy-message').textContent = state.images.length ? `${state.images.length} images ready` : 'No supported images found';
   } catch (error) {
     $('copy-message').textContent = error.message || 'Could not read that folder';
@@ -547,6 +556,7 @@ document.querySelectorAll('.view-button').forEach((button) => button.addEventLis
 $('clear-staged').addEventListener('click', () => {
   if (state.copying) return;
   state.staged.clear();
+  state.stagedImages.clear();
   state.selected.clear();
   resetCopyButton();
   syncSelectionUi();
@@ -569,6 +579,20 @@ function applyTheme(dark) {
 $('theme-toggle').addEventListener('click', () => {
   applyTheme(!document.body.classList.contains('dark-mode'));
 });
+
+const aboutDialog = $('about-dialog');
+$('about-button').addEventListener('click', async () => {
+  try {
+    $('about-version').textContent = `Version ${await window.imagePicker.getAppVersion()}`;
+  } catch {
+    $('about-version').textContent = 'Version unavailable';
+  }
+  aboutDialog.showModal();
+});
+$('close-about').addEventListener('click', () => aboutDialog.close());
+aboutDialog.addEventListener('click', (event) => {
+  if (event.target === aboutDialog) aboutDialog.close();
+});
 let darkModeSaved = false;
 try { darkModeSaved = window.localStorage.getItem('afilm-viewer-theme') === 'dark'; } catch {}
 applyTheme(darkModeSaved);
@@ -580,7 +604,8 @@ window.imagePicker.onCopyProgress(({ completed, total, current }) => {
 
 $('copy-selected').addEventListener('click', async () => {
   if (!state.staged.size || !state.destination || state.copying) return;
-  if (state.source && displayPath(state.source).toLowerCase() === displayPath(state.destination).toLowerCase()) {
+  const destinationIsSource = [...state.stagedImages.values()].some((image) => displayPath(image.folder).toLowerCase() === displayPath(state.destination).toLowerCase());
+  if (destinationIsSource) {
     $('copy-message').textContent = 'Choose a different destination folder.';
     return;
   }
@@ -616,6 +641,7 @@ async function runCopy(copyMode) {
     results.filter((item) => item.ok && item.sourcePath).forEach((item) => state.copied.add(item.sourcePath));
     results.filter((item) => item.ok && item.sourcePath).forEach((item) => {
       state.staged.delete(item.sourcePath);
+      state.stagedImages.delete(item.sourcePath);
       state.selected.delete(item.sourcePath);
     });
     syncCopiedBadges();
@@ -643,7 +669,7 @@ async function runCopy(copyMode) {
   } finally {
     state.copying = false;
     gallery.setAttribute('aria-busy', 'false');
-    $('selection-hint').textContent = state.images.length ? 'Drag photos to the destination or click one to view it full size and select it there.' : 'Choose a source folder to see your images.';
+    $('selection-hint').textContent = state.images.length ? 'Drag photos to the destination or select them full size. Browse other source folders to add more; your destination list stays.' : 'Choose a source folder to see your images.';
     render();
     if (completionSummary) {
       $('copy-complete-summary').textContent = completionSummary;

@@ -8,12 +8,16 @@ const { pathToFileURL } = require('node:url');
 const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.cr3']);
 const RAW_EXTENSIONS = new Set(['.cr3']);
 let mainWindow;
-let currentImageFolder = null;
+const approvedImageFolders = new Set();
 let rawWorkerPool;
 let rawWorkerPoolPromise;
 let copyHistoryCache;
 
 const pathKey = (filePath) => path.resolve(filePath).toLowerCase();
+const isApprovedImage = (filePath, extensions = IMAGE_EXTENSIONS) => {
+  const resolved = path.resolve(filePath);
+  return approvedImageFolders.has(pathKey(path.dirname(resolved))) && extensions.has(path.extname(resolved).toLowerCase());
+};
 
 async function getCopyHistory() {
   if (copyHistoryCache) return copyHistoryCache;
@@ -110,10 +114,25 @@ function createWindow() {
 app.whenReady().then(() => {
   app.setAppUserModelId('com.afilm.viewer');
 
-  ipcMain.handle('folder:choose', async (_event, title) => {
+  ipcMain.handle('app:version', () => app.getVersion());
+
+  ipcMain.handle('folder:choose', async (_event, title, previousFolder) => {
+    let defaultPath = app.getPath('pictures');
+    if (typeof previousFolder === 'string' && previousFolder) {
+      const previousParent = path.dirname(path.resolve(previousFolder));
+      try {
+        if ((await fs.stat(previousParent)).isDirectory()) defaultPath = previousParent;
+      } catch {}
+    }
+    try {
+      if (!(await fs.stat(defaultPath)).isDirectory()) defaultPath = app.getPath('home');
+    } catch {
+      defaultPath = app.getPath('home');
+    }
     const result = await dialog.showOpenDialog(mainWindow, {
       title,
-      properties: ['openDirectory']
+      properties: ['openDirectory'],
+      defaultPath
     });
     return result.canceled ? null : result.filePaths[0];
   });
@@ -121,8 +140,8 @@ app.whenReady().then(() => {
   ipcMain.handle('images:list', async (_event, folder) => {
     if (!folder || typeof folder !== 'string') throw new Error('Choose a source folder first.');
     const resolved = path.resolve(folder);
-    currentImageFolder = resolved;
     const entries = await fs.readdir(resolved, { withFileTypes: true });
+    approvedImageFolders.add(pathKey(resolved));
     const images = [];
     for (const entry of entries) {
       if (!entry.isFile() || !IMAGE_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) continue;
@@ -131,6 +150,7 @@ app.whenReady().then(() => {
       images.push({
         name: entry.name,
         path: fullPath,
+        folder: resolved,
         url: pathToFileURL(fullPath).href,
         raw: RAW_EXTENSIONS.has(path.extname(entry.name).toLowerCase()),
         size: stat.size,
@@ -141,9 +161,9 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('images:exif', async (_event, filePath) => {
-    if (typeof filePath !== 'string' || !currentImageFolder) return null;
+    if (typeof filePath !== 'string') return null;
     const resolved = path.resolve(filePath);
-    if (path.dirname(resolved) !== currentImageFolder || !IMAGE_EXTENSIONS.has(path.extname(resolved).toLowerCase())) return null;
+    if (!isApprovedImage(resolved)) return null;
     try {
       if (RAW_EXTENSIONS.has(path.extname(resolved).toLowerCase())) {
         const raw = await openRawFile(resolved);
@@ -178,9 +198,9 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('images:thumbnail', async (_event, filePath) => {
-    if (typeof filePath !== 'string' || !currentImageFolder) return null;
+    if (typeof filePath !== 'string') return null;
     const resolved = path.resolve(filePath);
-    if (path.dirname(resolved) !== currentImageFolder || !IMAGE_EXTENSIONS.has(path.extname(resolved).toLowerCase())) return null;
+    if (!isApprovedImage(resolved)) return null;
     try {
       if (RAW_EXTENSIONS.has(path.extname(resolved).toLowerCase())) {
         const raw = await openRawFile(resolved);
@@ -204,9 +224,9 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('images:raw-preview', async (_event, filePath) => {
-    if (typeof filePath !== 'string' || !currentImageFolder) return null;
+    if (typeof filePath !== 'string') return null;
     const resolved = path.resolve(filePath);
-    if (path.dirname(resolved) !== currentImageFolder || !RAW_EXTENSIONS.has(path.extname(resolved).toLowerCase())) return null;
+    if (!isApprovedImage(resolved, RAW_EXTENSIONS)) return null;
     try {
       const raw = await openRawFile(resolved);
       try {
@@ -225,14 +245,14 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('images:copied-status', async (_event, { files, destination }) => {
-    if (!Array.isArray(files) || typeof destination !== 'string' || !currentImageFolder) return [];
+    if (!Array.isArray(files) || typeof destination !== 'string') return [];
     const dest = path.resolve(destination);
     const records = (await getCopyHistory())[pathKey(dest)] || {};
     const copied = [];
     for (const filePath of files) {
       if (typeof filePath !== 'string') continue;
       const source = path.resolve(filePath);
-      if (path.dirname(source) !== currentImageFolder || !IMAGE_EXTENSIONS.has(path.extname(source).toLowerCase())) continue;
+      if (!isApprovedImage(source)) continue;
       const record = records[pathKey(source)];
       if (!record) continue;
       try {
@@ -244,7 +264,7 @@ app.whenReady().then(() => {
   });
 
   ipcMain.handle('images:copy', async (event, { files, destination, copyMode = 'original' }) => {
-    if (!Array.isArray(files) || !destination) throw new Error('Choose images and a destination folder.');
+    if (!Array.isArray(files) || !destination || !approvedImageFolders.size) throw new Error('Choose images and a destination folder.');
     const dest = path.resolve(destination);
     const mode = copyMode === 'web' ? 'web' : 'original';
     await fs.access(dest);
@@ -260,7 +280,8 @@ app.whenReady().then(() => {
       const originalName = path.basename(source);
       try {
         if (!IMAGE_EXTENSIONS.has(path.extname(originalName).toLowerCase())) throw new Error('Unsupported image type.');
-        if (!currentImageFolder || path.dirname(source) !== currentImageFolder) throw new Error('This file is outside the selected source folder.');
+        if (!isApprovedImage(source)) throw new Error('This file is outside the selected source folders.');
+        if (pathKey(path.dirname(source)) === pathKey(dest)) throw new Error('The destination must be different from every source folder.');
         const stat = await fs.stat(source);
         if (!stat.isFile()) throw new Error('This file is no longer available.');
 

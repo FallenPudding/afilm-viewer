@@ -1,7 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('imagePicker', {
-  chooseFolder: (title) => ipcRenderer.invoke('folder:choose', title),
+  getAppVersion: () => ipcRenderer.invoke('app:version'),
+  chooseFolder: (title, previousFolder) => ipcRenderer.invoke('folder:choose', title, previousFolder),
   listImages: (folder) => ipcRenderer.invoke('images:list', folder),
   getExif: (filePath) => ipcRenderer.invoke('images:exif', filePath),
   getThumbnail: (filePath) => ipcRenderer.invoke('images:thumbnail', filePath),
