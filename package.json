@@ -1,6 +1,6 @@
 {
   "name": "afilm-viewer",
-  "version": "1.2.1",
+  "version": "1.2.3",
   "description": "Browse, select, and copy images between folders.",
   "main": "src/main.js",
   "scripts": {
