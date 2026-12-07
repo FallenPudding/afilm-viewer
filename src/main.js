@@ -1,9 +1,39 @@
 const { app, BrowserWindow, dialog, ipcMain, nativeImage } = require('electron');
 const { createHash } = require('node:crypto');
+const fsSync = require('node:fs');
 const { createReadStream } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+
+const startupDiagnosticsEnabled = process.env.AFILM_DIAGNOSTICS === '1';
+const startupDiagnosticsPath = process.env.AFILM_DIAGNOSTICS_PATH || path.join(
+  process.env.HOME || require('node:os').tmpdir(),
+  'Library', 'Logs', 'AFilm Viewer', 'startup-diagnostics.log'
+);
+
+function writeStartupDiagnostic(event, detail = '') {
+  if (!startupDiagnosticsEnabled) return;
+  try {
+    fsSync.mkdirSync(path.dirname(startupDiagnosticsPath), { recursive: true });
+    const suffix = detail ? ` ${String(detail).replace(/\s+/g, ' ').trim()}` : '';
+    fsSync.appendFileSync(startupDiagnosticsPath, `${new Date().toISOString()} ${event}${suffix}\n`, 'utf8');
+  } catch {}
+}
+
+if (startupDiagnosticsEnabled) {
+  writeStartupDiagnostic('main-module-loaded', `platform=${process.platform} arch=${process.arch} electron=${process.versions.electron} node=${process.versions.node}`);
+  process.on('uncaughtException', (error) => {
+    writeStartupDiagnostic('uncaught-exception', error?.stack || error?.message || error);
+    app.exit(1);
+  });
+  process.on('unhandledRejection', (reason) => {
+    writeStartupDiagnostic('unhandled-rejection', reason?.stack || reason?.message || reason);
+    app.exit(1);
+  });
+  app.on('will-quit', () => writeStartupDiagnostic('will-quit'));
+  app.on('quit', (_event, exitCode) => writeStartupDiagnostic('quit', `exitCode=${exitCode}`));
+}
 
 const IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.cr3']);
 const RAW_EXTENSIONS = new Set(['.cr3']);
@@ -94,6 +124,7 @@ async function openRawFile(filePath) {
 }
 
 function createWindow() {
+  writeStartupDiagnostic('creating-browser-window');
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 940,
@@ -108,10 +139,22 @@ function createWindow() {
       sandbox: true
     }
   });
-  mainWindow.loadFile(path.join(__dirname, 'index.html'));
+  writeStartupDiagnostic('browser-window-created');
+  mainWindow.webContents.on('did-finish-load', () => writeStartupDiagnostic('renderer-finished-load'));
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+    writeStartupDiagnostic('renderer-load-failed', `code=${errorCode} description=${errorDescription} url=${validatedURL}`);
+  });
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    writeStartupDiagnostic('renderer-process-gone', JSON.stringify(details));
+  });
+  mainWindow.on('closed', () => writeStartupDiagnostic('browser-window-closed'));
+  mainWindow.loadFile(path.join(__dirname, 'index.html')).catch((error) => {
+    writeStartupDiagnostic('load-file-rejected', error?.stack || error?.message || error);
+  });
 }
 
 app.whenReady().then(() => {
+  writeStartupDiagnostic('app-ready');
   app.setAppUserModelId('com.afilm.viewer');
 
   ipcMain.handle('app:version', () => app.getVersion());
@@ -371,9 +414,13 @@ app.whenReady().then(() => {
   });
 
   createWindow();
+  writeStartupDiagnostic('window-created');
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+}).catch((error) => {
+  writeStartupDiagnostic('app-ready-handler-rejected', error?.stack || error?.message || error);
+  app.exit(1);
 });
 
 async function pathExists(filePath) {

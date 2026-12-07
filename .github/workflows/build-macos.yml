@@ -42,7 +42,9 @@ jobs:
           fi
 
           echo "Launching through macOS Launch Services: $app_path" | tee diagnostics/result.txt
-          if open -n "$app_path" --args --enable-logging=file \
+          if open --env AFILM_DIAGNOSTICS=1 \
+            --env "AFILM_DIAGNOSTICS_PATH=$GITHUB_WORKSPACE/diagnostics/main-process.log" \
+            -n "$app_path" --args --enable-logging=file \
             --log-file="$GITHUB_WORKSPACE/diagnostics/electron-debug.log" --v=1 \
             > diagnostics/app-output.log 2>&1; then
             echo "Launch Services request: accepted." | tee -a diagnostics/result.txt
