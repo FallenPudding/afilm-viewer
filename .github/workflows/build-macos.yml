@@ -12,9 +12,9 @@ jobs:
     runs-on: macos-15
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -22,12 +22,74 @@ jobs:
         run: npm ci
       - name: Build macOS packages
         run: npm run dist:mac
+      - name: Smoke test packaged macOS app
+        shell: bash
+        run: |
+          set -u
+          mkdir -p diagnostics
+          printf 'Runner architecture: %s\n' "$(uname -m)" > diagnostics/environment.txt
+          sw_vers >> diagnostics/environment.txt 2>&1 || true
+
+          app_path="dist/mac-universal/AFilm Viewer.app"
+          app_executable="$app_path/Contents/MacOS/AFilm Viewer"
+          if [[ ! -x "$app_executable" ]]; then
+            echo "Packaged app executable not found at: $app_executable" | tee diagnostics/result.txt
+            find dist -maxdepth 4 -name '*.app' -print >> diagnostics/result.txt 2>&1 || true
+            echo "::warning title=Mac launch check::Packaged app executable was not found; see launch diagnostics artifact."
+            echo "### Packaged app launch check" >> "$GITHUB_STEP_SUMMARY"
+            cat diagnostics/result.txt >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "Launching: $app_path" | tee diagnostics/result.txt
+          "$app_executable" > diagnostics/app-output.log 2>&1 &
+          app_pid=$!
+          echo "PID: $app_pid" >> diagnostics/result.txt
+
+          for second in {1..20}; do
+            if ! kill -0 "$app_pid" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+
+          if kill -0 "$app_pid" 2>/dev/null; then
+            echo "Result: app remained running for 20 seconds." | tee -a diagnostics/result.txt
+            echo "::notice title=Mac launch check::App remained running for 20 seconds."
+            kill -TERM "$app_pid" 2>/dev/null || true
+            wait "$app_pid" 2>/dev/null || true
+          else
+            wait "$app_pid"
+            exit_code=$?
+            echo "Result: app exited during startup (exit code $exit_code)." | tee -a diagnostics/result.txt
+            echo "::warning title=Mac launch check::App exited during startup (exit code $exit_code); see launch diagnostics artifact."
+          fi
+
+          if [[ -d "$HOME/Library/Logs/DiagnosticReports" ]]; then
+            find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -type f -mmin -10 \
+              \( -iname '*AFilm*' -o -iname '*Electron*' \) \
+              -exec cp -p {} diagnostics/ \; 2>> diagnostics/result.txt || true
+          fi
+          log show --last 3m --style compact \
+            --predicate 'process == "AFilm Viewer" OR process == "Electron"' \
+            > diagnostics/macos-unified-log.txt 2>&1 || true
+          echo "### Packaged app launch check" >> "$GITHUB_STEP_SUMMARY"
+          cat diagnostics/result.txt >> "$GITHUB_STEP_SUMMARY"
+
       - name: Save build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: AFilm-Viewer-macOS
           path: |
             dist/*.dmg
             dist/*.zip
           if-no-files-found: error
+          retention-days: 30
+      - name: Save launch diagnostics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: AFilm-Viewer-macOS-launch-diagnostics
+          path: diagnostics/
+          if-no-files-found: warn
           retention-days: 30
