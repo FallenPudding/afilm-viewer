@@ -59,8 +59,11 @@ jobs:
             kill -TERM "$app_pid" 2>/dev/null || true
             wait "$app_pid" 2>/dev/null || true
           else
-            wait "$app_pid"
-            exit_code=$?
+            if wait "$app_pid"; then
+              exit_code=0
+            else
+              exit_code=$?
+            fi
             echo "Result: app exited during startup (exit code $exit_code)." | tee -a diagnostics/result.txt
             echo "::warning title=Mac launch check::App exited during startup (exit code $exit_code); see launch diagnostics artifact."
           fi
