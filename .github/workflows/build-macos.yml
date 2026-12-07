@@ -42,42 +42,43 @@ jobs:
           fi
 
           echo "Launching through macOS Launch Services: $app_path" | tee diagnostics/result.txt
-          open -n -W "$app_path" --args --enable-logging=stderr --v=1 \
-            > diagnostics/app-output.log 2>&1 &
-          launch_pid=$!
-          echo "Launcher PID: $launch_pid" >> diagnostics/result.txt
+          if open -n "$app_path" --args --enable-logging=file \
+            --log-file="$GITHUB_WORKSPACE/diagnostics/electron-debug.log" --v=1 \
+            > diagnostics/app-output.log 2>&1; then
+            echo "Launch Services request: accepted." | tee -a diagnostics/result.txt
+          else
+            open_exit_code=$?
+            echo "Launch Services request failed (exit code $open_exit_code)." | tee -a diagnostics/result.txt
+          fi
 
+          app_pid=""
           for second in {1..20}; do
-            if ! kill -0 "$launch_pid" 2>/dev/null; then
+            app_pid="$(pgrep -x 'AFilm Viewer' 2>/dev/null | sed -n '1p' || true)"
+            if [[ -n "$app_pid" ]] && kill -0 "$app_pid" 2>/dev/null; then
               break
             fi
+            app_pid=""
             sleep 1
           done
 
-          if kill -0 "$launch_pid" 2>/dev/null; then
+          if [[ -n "$app_pid" ]] && kill -0 "$app_pid" 2>/dev/null; then
             echo "Result: app remained running for 20 seconds." | tee -a diagnostics/result.txt
             echo "::notice title=Mac launch check::App remained running for 20 seconds."
             screencapture -x diagnostics/screen.png 2>> diagnostics/result.txt || true
             osascript -e 'tell application id "com.afilm.viewer" to quit' \
               >> diagnostics/app-output.log 2>&1 || true
             for second in {1..5}; do
-              if ! kill -0 "$launch_pid" 2>/dev/null; then
+              if ! kill -0 "$app_pid" 2>/dev/null; then
                 break
               fi
               sleep 1
             done
-            if kill -0 "$launch_pid" 2>/dev/null; then
-              pkill -x "AFilm Viewer" 2>/dev/null || true
+            if kill -0 "$app_pid" 2>/dev/null; then
+              kill -TERM "$app_pid" 2>/dev/null || true
             fi
-            wait "$launch_pid" 2>/dev/null || true
           else
-            if wait "$launch_pid"; then
-              exit_code=0
-            else
-              exit_code=$?
-            fi
-            echo "Result: app exited during startup (exit code $exit_code)." | tee -a diagnostics/result.txt
-            echo "::warning title=Mac launch check::App exited during startup (exit code $exit_code); see launch diagnostics artifact."
+            echo "Result: no AFilm Viewer process was running after the launch request." | tee -a diagnostics/result.txt
+            echo "::warning title=Mac launch check::App was not running after launch; see launch diagnostics artifact."
           fi
 
           if [[ -d "$HOME/Library/Logs/DiagnosticReports" ]]; then
