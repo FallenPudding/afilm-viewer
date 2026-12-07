@@ -41,25 +41,37 @@ jobs:
             exit 0
           fi
 
-          echo "Launching: $app_path" | tee diagnostics/result.txt
-          "$app_executable" > diagnostics/app-output.log 2>&1 &
-          app_pid=$!
-          echo "PID: $app_pid" >> diagnostics/result.txt
+          echo "Launching through macOS Launch Services: $app_path" | tee diagnostics/result.txt
+          open -n -W "$app_path" --args --enable-logging=stderr --v=1 \
+            > diagnostics/app-output.log 2>&1 &
+          launch_pid=$!
+          echo "Launcher PID: $launch_pid" >> diagnostics/result.txt
 
           for second in {1..20}; do
-            if ! kill -0 "$app_pid" 2>/dev/null; then
+            if ! kill -0 "$launch_pid" 2>/dev/null; then
               break
             fi
             sleep 1
           done
 
-          if kill -0 "$app_pid" 2>/dev/null; then
+          if kill -0 "$launch_pid" 2>/dev/null; then
             echo "Result: app remained running for 20 seconds." | tee -a diagnostics/result.txt
             echo "::notice title=Mac launch check::App remained running for 20 seconds."
-            kill -TERM "$app_pid" 2>/dev/null || true
-            wait "$app_pid" 2>/dev/null || true
+            screencapture -x diagnostics/screen.png 2>> diagnostics/result.txt || true
+            osascript -e 'tell application id "com.afilm.viewer" to quit' \
+              >> diagnostics/app-output.log 2>&1 || true
+            for second in {1..5}; do
+              if ! kill -0 "$launch_pid" 2>/dev/null; then
+                break
+              fi
+              sleep 1
+            done
+            if kill -0 "$launch_pid" 2>/dev/null; then
+              pkill -x "AFilm Viewer" 2>/dev/null || true
+            fi
+            wait "$launch_pid" 2>/dev/null || true
           else
-            if wait "$app_pid"; then
+            if wait "$launch_pid"; then
               exit_code=0
             else
               exit_code=$?
